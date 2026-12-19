@@ -7,14 +7,54 @@ using System.Collections.Generic;
 using System.IO;
 using System.Xml.Serialization;
 using ColossalFramework.IO;
+using ColossalFramework.UI;
 using ICities;
 using UnityEngine;
 
 namespace WalkingSpeed
 {
+    // 设置页控件（2026-12-19）：原版滑块标签宽度很窄，长文字会换行压到滑块上（用户截图「挤到一起了」）。
+    // 统一：标签只放「（」之前的短标题 + 当前值，括号里的说明放鼠标悬停提示；标签不换行；下拉框加宽。
+    static class UIx
+    {
+        static void Split(string s, out string main, out string tip)
+        {
+            int i = s.IndexOf('（'); if (i < 0) i = s.IndexOf('(');
+            if (i > 0) { main = s.Substring(0, i).TrimEnd(); tip = s.Substring(i).Trim('（', '）', '(', ')', ' '); } else { main = s; tip = ""; }
+        }
+        static void Wide(UILabel l) { if (l == null) return; l.wordWrap = false; l.autoSize = true; }
+        public static object Slider(UIHelperBase g, string label, float min, float max, float step, float val, OnValueChanged cb)
+        {
+            string main, tip; Split(label, out main, out tip);
+            string fmt = step < 0.1f ? "0.00" : step < 1f ? "0.0" : "0";
+            UILabel lbl = null;
+            var sl = g.AddSlider(main, min, max, step, val, v => { cb(v); if (lbl != null) lbl.text = main + "　【" + v.ToString(fmt) + "】"; }) as UISlider;
+            if (sl != null)
+            {
+                sl.tooltip = tip.Length > 0 ? tip : main;
+                lbl = sl.parent != null ? sl.parent.Find<UILabel>("Label") : null;
+                if (lbl != null) { Wide(lbl); lbl.text = main + "　【" + val.ToString(fmt) + "】"; lbl.tooltip = sl.tooltip; }
+            }
+            return sl;
+        }
+        public static object Check(UIHelperBase g, string label, bool val, OnCheckChanged cb)
+        {
+            string main, tip; Split(label, out main, out tip);
+            var c = g.AddCheckbox(main, val, cb) as UICheckBox;
+            if (c != null) { if (tip.Length > 0) c.tooltip = tip; Wide(c.label); }
+            return c;
+        }
+        public static object Drop(UIHelperBase g, string label, string[] opts, int sel, OnDropdownSelectionChanged cb)
+        {
+            var d = g.AddDropdown(label, opts, sel, cb) as UIDropDown;
+            if (d != null) { d.width = 560f; d.listWidth = 560; }
+            return d;
+        }
+    }
+
     public class Mod : LoadingExtensionBase, IUserMod
     {
-        public string Name => "真实步速（可设置）";
+        public string Name => "真实步速（可设置）1.0.1";
         public string Description => "按年龄把行人步速调成真实值；可整体加减速、单独调每个年龄段，改了立即生效。";
 
         public void OnEnabled() { Settings.Load(); }
@@ -27,15 +67,15 @@ namespace WalkingSpeed
         {
             var s = Settings.I;
             var g = helper.AddGroup("步速设置（改完立即生效）");
-            g.AddCheckbox("启用真实步速（关掉 = 恢复游戏原版步速）", s.Enabled, b => { s.Enabled = b; Save(); });
-            g.AddSlider("整体倍率（1 = 真实值；调小走得更慢）", 0.3f, 2f, 0.05f, s.Overall, v => { s.Overall = v; Save(); });
+            UIx.Check(g, "启用真实步速（关掉 = 恢复游戏原版步速）", s.Enabled, b => { s.Enabled = b; Save(); });
+            UIx.Slider(g, "整体倍率（1 = 真实值；调小走得更慢）", 0.3f, 2f, 0.05f, s.Overall, v => { s.Overall = v; Save(); });
             var a = helper.AddGroup("各年龄段步速（真实值，单位与游戏一致；丧尸 mod 默认 0.6）");
-            a.AddSlider("儿童（默认 0.67）", 0.2f, 1.5f, 0.01f, s.Child, v => { s.Child = v; Save(); });
-            a.AddSlider("青少年（默认 0.70）", 0.2f, 1.5f, 0.01f, s.Teen, v => { s.Teen = v; Save(); });
-            a.AddSlider("青年（默认 0.78）", 0.2f, 1.5f, 0.01f, s.Young, v => { s.Young = v; Save(); });
-            a.AddSlider("成年（默认 0.81）", 0.2f, 1.5f, 0.01f, s.Adult, v => { s.Adult = v; Save(); });
-            a.AddSlider("老人（默认 0.55）", 0.2f, 1.5f, 0.01f, s.Senior, v => { s.Senior = v; Save(); });
-            a.AddCheckbox("男女有差别（男性略快，按研究数据）", s.GenderDiff, b => { s.GenderDiff = b; Save(); });
+            UIx.Slider(a, "儿童（默认 0.67）", 0.2f, 1.5f, 0.01f, s.Child, v => { s.Child = v; Save(); });
+            UIx.Slider(a, "青少年（默认 0.70）", 0.2f, 1.5f, 0.01f, s.Teen, v => { s.Teen = v; Save(); });
+            UIx.Slider(a, "青年（默认 0.78）", 0.2f, 1.5f, 0.01f, s.Young, v => { s.Young = v; Save(); });
+            UIx.Slider(a, "成年（默认 0.81）", 0.2f, 1.5f, 0.01f, s.Adult, v => { s.Adult = v; Save(); });
+            UIx.Slider(a, "老人（默认 0.55）", 0.2f, 1.5f, 0.01f, s.Senior, v => { s.Senior = v; Save(); });
+            UIx.Check(a, "男女有差别（男性略快，按研究数据）", s.GenderDiff, b => { s.GenderDiff = b; Save(); });
             var o = helper.AddGroup("其他");
             o.AddButton("恢复默认数值", () => { Settings.I = new Settings(); Save(); Debug.Log("[步速] 已恢复默认值，重开设置页可看到新数值"); });
             o.AddButton("把当前各类行人步速写进日志", () => Debug.Log(Speeds.Report()));
