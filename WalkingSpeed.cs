@@ -54,8 +54,8 @@ namespace WalkingSpeed
 
     public class Mod : LoadingExtensionBase, IUserMod
     {
-        public string Name => "真实步速（可设置）1.0.1";
-        public string Description => "按年龄把行人步速调成真实值；可整体加减速、单独调每个年龄段，改了立即生效。";
+        public string Name => "真实步速（可设置）1.1.0";
+        public string Description => "按年龄把行人步速调成真实值；自行车可加速；可整体加减速、单独调每个年龄段，改了立即生效。";
 
         public void OnEnabled() { Settings.Load(); }
         public void OnDisabled() { Speeds.Restore(); }
@@ -76,6 +76,8 @@ namespace WalkingSpeed
             UIx.Slider(a, "成年（默认 0.81）", 0.2f, 1.5f, 0.01f, s.Adult, v => { s.Adult = v; Save(); });
             UIx.Slider(a, "老人（默认 0.55）", 0.2f, 1.5f, 0.01f, s.Senior, v => { s.Senior = v; Save(); });
             UIx.Check(a, "男女有差别（男性略快，按研究数据）", s.GenderDiff, b => { s.GenderDiff = b; Save(); });
+            var bk = helper.AddGroup("自行车（1.1.0：原版自行车偏慢，默认稍微调快）");
+            UIx.Slider(bk, "自行车速度倍率（1 = 原版最高速；默认 1.25；加速度同比例调整；关掉上面的总开关也会恢复原版）", 0.5f, 3f, 0.05f, s.Bike, v => { s.Bike = v; Save(); });
             var o = helper.AddGroup("其他");
             o.AddButton("恢复默认数值", () => { Settings.I = new Settings(); Save(); Debug.Log("[步速] 已恢复默认值，重开设置页可看到新数值"); });
             o.AddButton("把当前各类行人步速写进日志", () => Debug.Log(Speeds.Report()));
@@ -87,7 +89,7 @@ namespace WalkingSpeed
     public class Settings
     {
         public bool Enabled = true, GenderDiff = true;
-        public float Overall = 1f, Child = 0.674f, Teen = 0.703f, Young = 0.778f, Adult = 0.812f, Senior = 0.550f;
+        public float Overall = 1f, Child = 0.674f, Teen = 0.703f, Young = 0.778f, Adult = 0.812f, Senior = 0.550f, Bike = 1.25f;
         public static Settings I = new Settings();
         static string FilePath => Path.Combine(DataLocation.localApplicationData, "WalkingSpeedCN.xml");
         public static void Load()
@@ -138,16 +140,33 @@ namespace WalkingSpeed
                     n++;
                 }
                 Debug.Log($"[步速] 已应用到 {n} 种行人（{(Settings.I.Enabled ? "真实步速 ×" + Settings.I.Overall.ToString("0.00") : "原版步速")}）");
+                ApplyBikes();
             }
             catch (Exception e) { Debug.LogError("[步速] 应用失败: " + e); }
+        }
+
+        // 1.1.0 自行车：VehicleInfo 里 AI 是 BicycleAI 的那些，按倍率改 m_maxSpeed / m_acceleration（第一次见到时记原版值）
+        static readonly Dictionary<VehicleInfo, Vector2> bikeOrig = new Dictionary<VehicleInfo, Vector2>();
+        static void ApplyBikes()
+        {
+            int n = 0; float k = Settings.I.Enabled ? Mathf.Clamp(Settings.I.Bike, 0.5f, 3f) : 1f; float sample = 0f;
+            for (uint i = 0; i < PrefabCollection<VehicleInfo>.LoadedCount(); i++)
+            {
+                var v = PrefabCollection<VehicleInfo>.GetLoaded(i);
+                if (v == null || !(v.m_vehicleAI is BicycleAI)) continue;
+                Vector2 o; if (!bikeOrig.TryGetValue(v, out o)) bikeOrig[v] = o = new Vector2(v.m_maxSpeed, v.m_acceleration);
+                v.m_maxSpeed = o.x * k; v.m_acceleration = o.y * k; sample = o.x; n++;
+            }
+            Debug.Log($"[步速] 自行车 {n} 种，速度 ×{k:0.00}（原版最高速 {sample:0.0} → {sample * k:0.0}）");
         }
 
         public static void Restore()
         {
             foreach (var kv in original) if (kv.Key != null) kv.Key.m_walkSpeed = kv.Value;
+            foreach (var kv in bikeOrig) if (kv.Key != null) { kv.Key.m_maxSpeed = kv.Value.x; kv.Key.m_acceleration = kv.Value.y; }
         }
 
-        public static void Forget() { original.Clear(); }
+        public static void Forget() { original.Clear(); bikeOrig.Clear(); }
 
         public static string Report()
         {
