@@ -54,7 +54,7 @@ namespace WalkingSpeed
 
     public class Mod : LoadingExtensionBase, IUserMod
     {
-        public string Name => "真实步速（可设置）1.1.0";
+        public string Name => "真实步速（可设置）1.1.1";
         public string Description => "按年龄把行人步速调成真实值；自行车可加速；可整体加减速、单独调每个年龄段，改了立即生效。";
 
         public void OnEnabled() { Settings.Load(); }
@@ -63,9 +63,11 @@ namespace WalkingSpeed
         public override void OnLevelLoaded(LoadMode mode) { Speeds.Loaded = true; Speeds.Apply(); }
         public override void OnLevelUnloading() { Speeds.Loaded = false; Speeds.Forget(); }
 
+        // 1.1.1：回调一律读写当前 Settings.I（原来捕获局部变量，Settings.I 被换掉后第一次点不生效）
+        static Settings s => Settings.I;
+
         public void OnSettingsUI(UIHelperBase helper)
         {
-            var s = Settings.I;
             var g = helper.AddGroup("步速设置（改完立即生效）");
             UIx.Check(g, "启用真实步速（关掉 = 恢复游戏原版步速）", s.Enabled, b => { s.Enabled = b; Save(); });
             UIx.Slider(g, "整体倍率（1 = 真实值；调小走得更慢）", 0.3f, 2f, 0.05f, s.Overall, v => { s.Overall = v; Save(); });
